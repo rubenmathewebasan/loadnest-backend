@@ -1,0 +1,266 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum Role {
+  customer
+  admin
+}
+
+// pending_payment -> paid -> completed (codes delivered); pending_payment -> cancelled | expired
+enum OrderStatus {
+  pending_payment
+  paid
+  completed
+  cancelled
+  expired
+}
+
+enum CouponType {
+  percentage
+  fixed
+}
+
+enum ReservationStatus {
+  active
+  consumed
+  released
+}
+
+// available -> reserved (at checkout) -> sold (after verified payment); reserved -> available (cancel/expiry)
+enum VoucherStatus {
+  available
+  reserved
+  sold
+}
+
+// Money is always stored as integer centavos.
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  role         Role     @default(customer)
+  createdAt    DateTime @default(now())
+
+  cartItems     CartItem[]
+  orders        Order[]
+  notifications Notification[]
+  redemptions   CouponRedemption[]
+}
+
+model Category {
+  id         String    @id @default(uuid())
+  name       String    @unique
+  // Business rule: max vouchers one account may buy per day in this category (Manila time).
+  dailyLimit Int       @default(3)
+  products   Product[]
+}
+
+// A product is a voucher TYPE (for example "SampleLoad P100"). The sellable units are VoucherCode rows.
+// stock is a counter that always equals the number of 'available' codes; it is changed only inside transactions.
+model Product {
+  id          String    @id @default(uuid())
+  sku         String    @unique
+  name        String
+  brand       String?
+  description String    @default("")
+  priceCents  Int
+  stock       Int       @default(0)
+  imageUrl    String?
+  isActive    Boolean   @default(true)
+  deletedAt   DateTime?
+  categoryId  String
+  category    Category  @relation(fields: [categoryId], references: [id])
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  cartItems    CartItem[]
+  orderItems   OrderItem[]
+  reservations Reservation[]
+  adjustments  StockAdjustment[]
+  codes        VoucherCode[]
+
+  @@index([categoryId])
+  @@index([priceCents])
+  @@index([createdAt])
+}
+
+// One redeemable code. The text is stored encrypted (AES-256-GCM); codeHash lets us reject duplicates without decrypting.
+model VoucherCode {
+  id         String        @id @default(uuid())
+  productId  String
+  product    Product       @relation(fields: [productId], references: [id])
+  codeEnc    String
+  codeHash   String
+  status     VoucherStatus @default(available)
+  orderId    String?
+  order      Order?        @relation(fields: [orderId], references: [id])
+  reservedAt DateTime?
+  soldAt     DateTime?
+  createdAt  DateTime      @default(now())
+
+  @@unique([productId, codeHash])
+  @@index([productId, status])
+  @@index([orderId])
+}
+
+model CartItem {
+  id        String   @id @default(uuid())
+  userId    String
+  productId String
+  quantity  Int
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product   Product  @relation(fields: [productId], references: [id])
+
+  @@unique([userId, productId])
+}
+
+model Coupon {
+  id               String             @id @default(uuid())
+  code             String             @unique
+  type             CouponType
+  value            Int // percent (1-100) or centavos for fixed
+  minSpendCents    Int                @default(0)
+  expiresAt        DateTime?
+  usageLimit       Int?
+  perCustomerLimit Int?
+  usedCount        Int                @default(0)
+  isActive         Boolean            @default(true)
+  createdAt        DateTime           @default(now())
+  redemptions      CouponRedemption[]
+}
+
+model CouponRedemption {
+  id        String   @id @default(uuid())
+  couponId  String
+  userId    String
+  orderId   String   @unique
+  createdAt DateTime @default(now())
+  coupon    Coupon   @relation(fields: [couponId], references: [id])
+  user      User     @relation(fields: [userId], references: [id])
+  order     Order    @relation(fields: [orderId], references: [id])
+
+  @@index([couponId, userId])
+}
+
+model Order {
+  id                  String      @id @default(uuid())
+  userId              String
+  user                User        @relation(fields: [userId], references: [id])
+  status              OrderStatus @default(pending_payment)
+  subtotalCents       Int
+  couponDiscountCents Int         @default(0)
+  shippingCents       Int         @default(0) // always 0: digital delivery, kept so the order summary shows a delivery fee line
+  totalCents          Int
+  deliveryMethod      String      @default("digital") // vouchers are delivered as codes on the order page, no address
+  currency            String      @default("PHP")
+  couponCode          String?
+  contactName         String
+  contactPhone        String
+  idempotencyKey      String
+  gatewayProvider     String?
+  gatewayRef          String?     @unique
+  checkoutUrl         String?
+  flagged             Boolean     @default(false)
+  flagReason          String?
+  expiresAt           DateTime
+  paidAt              DateTime?
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
+
+  items         OrderItem[]
+  reservations  Reservation[]
+  history       OrderStatusHistory[]
+  redemption    CouponRedemption?
+  events        PaymentEvent[]
+  notifications Notification[]
+  codes         VoucherCode[]
+
+  @@unique([userId, idempotencyKey])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model OrderItem {
+  id             String  @id @default(uuid())
+  orderId        String
+  productId      String
+  name           String
+  unitPriceCents Int
+  quantity       Int
+  lineTotalCents Int
+  order          Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product        Product @relation(fields: [productId], references: [id])
+}
+
+model Reservation {
+  id        String            @id @default(uuid())
+  orderId   String
+  productId String
+  quantity  Int
+  expiresAt DateTime
+  status    ReservationStatus @default(active)
+  order     Order             @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product   Product           @relation(fields: [productId], references: [id])
+
+  @@index([status, expiresAt])
+}
+
+model OrderStatusHistory {
+  id         String       @id @default(uuid())
+  orderId    String
+  fromStatus OrderStatus?
+  toStatus   OrderStatus
+  actorId    String?
+  note       String?
+  createdAt  DateTime     @default(now())
+  order      Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+}
+
+model StockAdjustment {
+  id            String   @id @default(uuid())
+  productId     String
+  previousStock Int
+  newStock      Int
+  reason        String
+  actorId       String
+  createdAt     DateTime @default(now())
+  product       Product  @relation(fields: [productId], references: [id])
+}
+
+model PaymentEvent {
+  id          String    @id @default(uuid())
+  provider    String
+  eventId     String
+  type        String?
+  payload     Json
+  orderId     String?
+  outcome     String?
+  processedAt DateTime?
+  createdAt   DateTime  @default(now())
+  order       Order?    @relation(fields: [orderId], references: [id])
+
+  @@unique([provider, eventId])
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  orderId   String?
+  message   String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  order     Order?   @relation(fields: [orderId], references: [id])
+
+  @@index([userId])
+}

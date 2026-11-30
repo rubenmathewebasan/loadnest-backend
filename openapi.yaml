@@ -1,0 +1,236 @@
+openapi: 3.0.3
+info:
+  title: LoadNest API
+  version: 1.0.0
+  description: |
+    Prepaid digital voucher store (fictional demo products). Money is integer centavos (PHP).
+    Success: `{ success: true, data, meta? }`. Error: `{ success: false, error: { code, message, details? }, requestId }`.
+    Voucher codes are returned ONLY by `GET /orders/{id}/codes` to the owner of a verified-paid order.
+    A breaking change would be published as /api/v2 while /api/v1 keeps working during a deprecation period.
+servers:
+  - url: http://localhost:4000/api/v1
+  - url: https://YOUR-RENDER-APP.onrender.com/api/v1
+tags:
+  - { name: Auth }
+  - { name: Catalog }
+  - { name: Cart }
+  - { name: Orders }
+  - { name: AI }
+  - { name: Webhooks }
+  - { name: Admin }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    Id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    ProductId: { name: productId, in: path, required: true, schema: { type: string, format: uuid } }
+    Page: { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+    Limit: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+    IdempotencyKey: { name: Idempotency-Key, in: header, required: true, schema: { type: string, minLength: 8, maxLength: 80 } }
+  schemas:
+    Error:
+      type: object
+      properties:
+        success: { type: boolean, example: false }
+        error:
+          type: object
+          properties: { code: { type: string }, message: { type: string }, details: {} }
+        requestId: { type: string }
+    Product:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        sku: { type: string, example: GC-001 }
+        name: { type: string, example: DemoPlay 100 Credits }
+        brand: { type: string, nullable: true }
+        priceCents: { type: integer, example: 9900 }
+        stock: { type: integer, description: Number of available codes }
+        isActive: { type: boolean }
+        category: { type: object, properties: { id: { type: string }, name: { type: string }, dailyLimit: { type: integer } } }
+    OrderItem:
+      type: object
+      properties: { productId: { type: string }, name: { type: string }, unitPriceCents: { type: integer }, quantity: { type: integer }, lineTotalCents: { type: integer } }
+    Order:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, enum: [pending_payment, paid, completed, cancelled, expired] }
+        subtotalCents: { type: integer }
+        couponDiscountCents: { type: integer }
+        shippingCents: { type: integer, example: 0, description: Always 0 (digital delivery) }
+        deliveryMethod: { type: string, example: digital }
+        totalCents: { type: integer }
+        currency: { type: string, example: PHP }
+        checkoutUrl: { type: string, nullable: true }
+        flagged: { type: boolean }
+        expiresAt: { type: string, format: date-time }
+        items: { type: array, items: { $ref: '#/components/schemas/OrderItem' } }
+    CodesResponse:
+      type: object
+      properties:
+        orderId: { type: string }
+        codes: { type: array, items: { type: object, properties: { productId: { type: string }, productName: { type: string }, code: { type: string, example: DEMO-GC001-ABCD1234-EFGH5678 } } } }
+  responses:
+    Unauthorized: { description: Missing or invalid token (UNAUTHORIZED), content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    Forbidden: { description: Wrong role (FORBIDDEN), content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    NotFound: { description: Not found, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    Conflict: { description: Conflict or illegal state, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    Invalid: { description: Validation failed (VALIDATION_ERROR), content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+security:
+  - bearerAuth: []
+paths:
+  /health:
+    get: { tags: [Auth], summary: Health check, security: [], responses: { '200': { description: ok } } }
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Register a customer
+      security: []
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [email, password, name], properties: { email: { type: string }, password: { type: string, minLength: 8 }, name: { type: string } } }, example: { email: ana@example.com, password: Password123!, name: Ana } } }
+      responses: { '201': { description: 'Created: user and token' }, '409': { $ref: '#/components/responses/Conflict' }, '422': { $ref: '#/components/responses/Invalid' } }
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Sign in (returns a 1 hour JWT)
+      security: []
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [email, password], properties: { email: { type: string }, password: { type: string } } }, example: { email: customer@booknook.test, password: Password123! } } }
+      responses: { '200': { description: user and token }, '401': { $ref: '#/components/responses/Unauthorized' }, '422': { $ref: '#/components/responses/Invalid' } }
+  /auth/me:
+    get: { tags: [Auth], summary: Current user, responses: { '200': { description: user }, '401': { $ref: '#/components/responses/Unauthorized' } } }
+  /products:
+    get:
+      tags: [Catalog]
+      summary: List active vouchers (search, filter, sort, paginate)
+      security: []
+      parameters:
+        - { name: q, in: query, schema: { type: string } }
+        - { name: categoryId, in: query, schema: { type: string, format: uuid } }
+        - { name: minPrice, in: query, schema: { type: integer }, description: centavos }
+        - { name: maxPrice, in: query, schema: { type: integer }, description: centavos }
+        - { name: sort, in: query, schema: { type: string, enum: [newest, price_asc, price_desc] } }
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses: { '200': { description: 'Products with meta (total, page, limit)', content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/Product' } } } } } } } }
+  /products/{id}:
+    get: { tags: [Catalog], summary: Voucher detail, security: [], parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: product }, '404': { $ref: '#/components/responses/NotFound' } } }
+  /categories:
+    get: { tags: [Catalog], summary: Categories with their daily limit, security: [], responses: { '200': { description: categories } } }
+  /cart:
+    get: { tags: [Cart], summary: View cart (totals computed by the server), responses: { '200': { description: cart }, '401': { $ref: '#/components/responses/Unauthorized' } } }
+  /cart/items:
+    post:
+      tags: [Cart]
+      summary: Add a voucher to the cart
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [productId, quantity], properties: { productId: { type: string }, quantity: { type: integer, minimum: 1, maximum: 20 } } } } } }
+      responses: { '200': { description: cart }, '404': { $ref: '#/components/responses/NotFound' }, '409': { description: INSUFFICIENT_STOCK } }
+  /cart/items/{productId}:
+    patch:
+      tags: [Cart]
+      summary: Set quantity
+      parameters: [{ $ref: '#/components/parameters/ProductId' }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [quantity], properties: { quantity: { type: integer } } } } } }
+      responses: { '200': { description: cart }, '404': { $ref: '#/components/responses/NotFound' }, '409': { $ref: '#/components/responses/Conflict' } }
+    delete: { tags: [Cart], summary: Remove item, parameters: [{ $ref: '#/components/parameters/ProductId' }], responses: { '200': { description: cart } } }
+  /checkout:
+    post:
+      tags: [Orders]
+      summary: Check out (reserves codes, enforces the daily limit, creates the Maya session)
+      description: |
+        Prices are recomputed from the database; any price or total sent by the client is rejected (422).
+        Errors: OUT_OF_STOCK (409), DAILY_LIMIT_REACHED (422, details: category, limit, alreadyBought, requested, resetsAt), CART_EMPTY (422), COUPON_* (422), IDEMPOTENCY_KEY_REQUIRED (400).
+        Repeating the same Idempotency-Key returns the same order (200).
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [contactName, contactPhone], properties: { couponCode: { type: string }, contactName: { type: string }, contactPhone: { type: string } } }, example: { contactName: Ana Cruz, contactPhone: '09171234567', couponCode: WELCOME10 } } }
+      responses:
+        '201': { description: Order created with checkoutUrl, content: { application/json: { schema: { $ref: '#/components/schemas/Order' } } } }
+        '200': { description: Replay of an earlier request with the same key }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Invalid' }
+  /orders:
+    get: { tags: [Orders], summary: My orders, parameters: [{ $ref: '#/components/parameters/Page' }, { $ref: '#/components/parameters/Limit' }], responses: { '200': { description: orders } } }
+  /orders/{id}:
+    get: { tags: [Orders], summary: My order (404 for someone else's), parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: order, content: { application/json: { schema: { $ref: '#/components/schemas/Order' } } } }, '404': { $ref: '#/components/responses/NotFound' } } }
+  /orders/{id}/codes:
+    get:
+      tags: [Orders]
+      summary: Reveal voucher codes (owner of a verified-paid order only)
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: decrypted codes, content: { application/json: { schema: { $ref: '#/components/schemas/CodesResponse' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: ORDER_NOT_PAID, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /orders/{id}/cancel:
+    post: { tags: [Orders], summary: Cancel an unpaid order (releases codes), parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: order }, '409': { $ref: '#/components/responses/Conflict' }, '404': { $ref: '#/components/responses/NotFound' } } }
+  /orders/{id}/verify-payment:
+    post: { tags: [Orders], summary: Ask Maya for the real payment status (missed-webhook recovery), parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: order }, '502': { description: PAYMENT_PROVIDER_ERROR } } }
+  /notifications:
+    get: { tags: [Orders], summary: My notifications, responses: { '200': { description: notifications } } }
+  /ai/topup-finder:
+    post:
+      tags: [AI]
+      summary: Top-up finder (Gemini, grounded on in-stock products)
+      description: Rate limited per user. Falls back to keyword search (source "fallback") when the provider fails. Product fields always come from the database; the model never sees code text.
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [query], properties: { query: { type: string, minLength: 3, maxLength: 300 } } }, example: { query: game credits under 500 } } } }
+      responses: { '200': { description: 'Summary and validated products (aiAssisted flag)' }, '429': { description: AI_RATE_LIMITED }, '422': { $ref: '#/components/responses/Invalid' } }
+  /webhooks/{provider}:
+    post:
+      tags: [Webhooks]
+      summary: Maya payment webhook (RSA signature verified on the raw body)
+      description: A valid event only triggers a re-check with Maya (status, amount, currency). Replays are stored once and change nothing. Invalid signature returns 401 INVALID_SIGNATURE.
+      security: []
+      parameters: [{ name: provider, in: path, required: true, schema: { type: string, enum: [maya, paymongo] } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object } } } }
+      responses: { '200': { description: 'Processed, duplicate or ignored' }, '401': { description: INVALID_SIGNATURE } }
+  /admin/dashboard:
+    get: { tags: [Admin], summary: 'Dashboard: paid orders, gross sales, pending, flagged, low stock, code counts', responses: { '200': { description: dashboard }, '403': { $ref: '#/components/responses/Forbidden' } } }
+  /admin/products:
+    get: { tags: [Admin], summary: List all products, responses: { '200': { description: products }, '403': { $ref: '#/components/responses/Forbidden' } } }
+    post:
+      tags: [Admin]
+      summary: Create a voucher type (stock starts at 0; add codes next)
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [sku, name, priceCents, categoryId], properties: { sku: { type: string }, name: { type: string }, brand: { type: string }, description: { type: string }, priceCents: { type: integer }, imageUrl: { type: string }, categoryId: { type: string }, isActive: { type: boolean } } } } } }
+      responses: { '201': { description: product }, '403': { $ref: '#/components/responses/Forbidden' }, '422': { $ref: '#/components/responses/Invalid' } }
+  /admin/products/{id}:
+    patch: { tags: [Admin], summary: Update product, parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: product }, '404': { $ref: '#/components/responses/NotFound' } } }
+    delete: { tags: [Admin], summary: Soft delete product, parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '204': { description: deleted }, '404': { $ref: '#/components/responses/NotFound' } } }
+  /admin/products/{id}/codes:
+    post:
+      tags: [Admin]
+      summary: Upload voucher codes (encrypted at rest, duplicates skipped, audited)
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [codes], properties: { codes: { type: array, items: { type: string }, maxItems: 500 }, reason: { type: string } } }, example: { codes: [DEMO-0001-AAAA, DEMO-0001-BBBB], reason: New batch } } } }
+      responses: { '201': { description: 'Uploaded: duplicatesSkipped, previousStock, newStock' }, '403': { $ref: '#/components/responses/Forbidden' }, '404': { $ref: '#/components/responses/NotFound' } }
+  /admin/products/{id}/stock-adjustments:
+    post:
+      tags: [Admin]
+      summary: Retire unsold codes (negative delta only, audited)
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [delta, reason], properties: { delta: { type: integer, example: -2 }, reason: { type: string } } } } } }
+      responses: { '200': { description: previousStock and newStock }, '409': { description: STOCK_WOULD_BE_NEGATIVE }, '422': { $ref: '#/components/responses/Invalid' } }
+  /admin/orders:
+    get:
+      tags: [Admin]
+      summary: List orders (filter by status, flagged, date)
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [pending_payment, paid, completed, cancelled, expired] } }
+        - { name: flagged, in: query, schema: { type: string, enum: ['true', 'false'] } }
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+      responses: { '200': { description: orders (no code text) }, '403': { $ref: '#/components/responses/Forbidden' } }
+  /admin/orders/{id}:
+    get: { tags: [Admin], summary: Order detail with status history (no code text), parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: order }, '404': { $ref: '#/components/responses/NotFound' } } }
+  /admin/orders/{id}/status:
+    post: { tags: [Admin], summary: Manual transition (only completed is allowed), parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: order }, '409': { description: ILLEGAL_TRANSITION } } }
+  /admin/orders/{id}/reconcile:
+    post: { tags: [Admin], summary: Re-check the payment with Maya (missed webhook), parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: outcome and order } } }
+  /admin/coupons:
+    get: { tags: [Admin], summary: List coupons, responses: { '200': { description: coupons } } }
+    post: { tags: [Admin], summary: Create coupon, responses: { '201': { description: coupon }, '422': { $ref: '#/components/responses/Invalid' } } }
+  /admin/coupons/{id}:
+    patch: { tags: [Admin], summary: Update coupon, parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: coupon }, '404': { $ref: '#/components/responses/NotFound' } } }
