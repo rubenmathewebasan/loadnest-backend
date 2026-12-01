@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const PaymentProvider = require('./PaymentProvider');
 const keys = require('./mayaWebhookKeys');
 
+
 const TOLERANCE_MS = 5 * 60 * 1000;
 const PAID = new Set(['PAYMENT_SUCCESS', 'CHECKOUT_SUCCESS']);
 // L2-07: a failed or cancelled payment leaves the order non-paid and releases the stock; the customer retries with a NEW session.
@@ -15,7 +16,9 @@ const CANCELLED = new Set(['PAYMENT_CANCELLED', 'CHECKOUT_CANCELLED']);
 const FAILED = new Set(['PAYMENT_FAILED', 'CHECKOUT_FAILURE', 'CHECKOUT_FAILED']);
 const EXPIRED = new Set(['PAYMENT_EXPIRED', 'CHECKOUT_DROPOUT']);
 
+
 const pesos = (cents) => Number((cents / 100).toFixed(2));
+
 
 // Same flattening as Maya's sample code: dotted keys, skip null / '' / undefined / empty array / empty object.
 function flatten(obj, prefix = '', out = []) {
@@ -27,6 +30,7 @@ function flatten(obj, prefix = '', out = []) {
   });
   return out;
 }
+
 
 async function call(baseUrl, method, path, apiKey, body) {
   if (!apiKey) throw new Error('Maya API key is not set');
@@ -42,6 +46,7 @@ async function call(baseUrl, method, path, apiKey, body) {
   return json;
 }
 
+
 class MayaProvider extends PaymentProvider {
   // The factory calls `new MayaProvider(env)`, so settings come from config/env.js (process.env is only a fallback).
   constructor(options = {}) {
@@ -55,13 +60,14 @@ class MayaProvider extends PaymentProvider {
     // Sandbox and production use different webhook-signing keys; the base URL decides which pair applies.
     this.publicKeys = options.publicKeys || (this.baseUrl.includes('sandbox') ? keys.SANDBOX : keys.PRODUCTION);
   }
+
   // Create Checkout uses the PUBLIC key. checkoutId is also the paymentId.
   async createCheckout({ order }) {
     const value = pesos(order.totalCents);
     const back = `${this.frontendUrl}/orders/${order.id}`;
     const json = await call(this.baseUrl, 'POST', '/checkout/v1/checkouts', this.publicKey, {
       totalAmount: { value, currency: order.currency || 'PHP' },
-      items: [{ name: `BookNook order ${order.id}`, quantity: 1, amount: { value }, totalAmount: { value } }],
+      items: [{ name: `LoadNest order ${order.id}`, quantity: 1, amount: { value }, totalAmount: { value } }],
       requestReferenceNumber: String(order.id),
       redirectUrl: { success: `${back}?payment=return`, failure: `${back}?payment=return`, cancel: `${back}?payment=cancelled` }, // informational pages only
       metadata: { orderId: String(order.id) },
@@ -107,9 +113,18 @@ class MayaProvider extends PaymentProvider {
     let b; try { b = JSON.parse(rawBody); } catch (_) { return null; }
     if (!b || !b.id) return null;
     const status = b.paymentStatus || b.status || 'UNKNOWN';
+    // gatewayRef must match what createCheckout stored (the checkoutId). Fall back to the payment id if the payload has none.
+    const gatewayRef = b.checkoutId || b.id;
+    const rawOrderId = b.requestReferenceNumber || (b.metadata && b.metadata.orderId) || null;
     // Retries and replays resend the same payment, so the unique event key is payment id + status (never the timestamp).
     // paymentService re-queries Maya (retrievePayment) before changing any order, so the payload is only a trigger.
-    return { eventId: `${b.id}:${status}`, type: status, relevant: PAID.has(status) || FAILED.has(status) || CANCELLED.has(status) || EXPIRED.has(status), gatewayRef: b.id, orderId: null };
+    return {
+      eventId: `${b.id}:${status}`,
+      type: status,
+      relevant: PAID.has(status) || FAILED.has(status) || CANCELLED.has(status) || EXPIRED.has(status),
+      gatewayRef,
+      orderId: rawOrderId ? String(rawOrderId) : null,
+    };
   }
 }
 MayaProvider.flatten = flatten;
