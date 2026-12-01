@@ -4,7 +4,7 @@
 //   node scripts/demo.js cleanup   cancel the pending demo orders so the codes go back on sale
 const BASE = process.env.BASE_URL || 'http://localhost:4000/api/v1';
 const PASSWORD = process.env.SEED_PASSWORD || 'Password123!';
-const BUYERS = { a: 'customer@booknook.test', b: 'buyer2@booknook.test' };
+const BUYERS = { a: 'customer@loadnest.test', b: 'buyer2@loadnest.test' };
 let n = 0;
 
 async function call(method, path, token, body, headers = {}) {

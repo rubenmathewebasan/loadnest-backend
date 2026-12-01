@@ -108,7 +108,7 @@ class MayaProvider extends PaymentProvider {
     const signed = `${flatten(payload).sort().join('&')}&nonce=${parts.nonce}`;
     return this.publicKeys.some((k) => { try { return crypto.createVerify('RSA-SHA256').update(signed).verify(k, parts.v1, 'hex'); } catch (_) { return false; } });
   }
-
+  // TODO: verify with real Maya sandbox payload
   parseWebhook(rawBody) {
     let b; try { b = JSON.parse(rawBody); } catch (_) { return null; }
     if (!b || !b.id) return null;

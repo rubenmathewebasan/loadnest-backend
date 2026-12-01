@@ -1,12 +1,10 @@
 const axios = require('axios');
 const env = require('../../config/env');
 
-
 // Thin adapter around Gemini's REST API. The key is sent as a header only and is never logged.
 async function generateJson({ system, user }) {
   if (!env.GEMINI_API_KEY) throw new Error('GEMINI_API_KEY is not set');
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${env.GEMINI_MODEL}:generateContent`;
-
   let data;
   try {
     ({ data } = await axios.post(
@@ -16,10 +14,9 @@ async function generateJson({ system, user }) {
         contents: [{ role: 'user', parts: [{ text: user }] }],
         generationConfig: {
           responseMimeType: 'application/json',
-          maxOutputTokens: 2048,
+          // Room for hidden thinking tokens on some models, so the JSON is not cut short.
+          maxOutputTokens: 4096,
           temperature: 0.2,
-          // Gemini 2.5 Flash spends output tokens on hidden thinking by default, which can cut the JSON short.
-          thinkingConfig: { thinkingBudget: 0 },
         },
       },
       { headers: { 'x-goog-api-key': env.GEMINI_API_KEY }, timeout: 15000 },

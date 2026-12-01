@@ -12,11 +12,11 @@ Prepaid digital voucher store API (demo products only). Layers: `routes -> contr
 6. Swagger UI: http://localhost:4000/api-docs (contract in `openapi.yaml`).
 7. Defense demos: `npm run demo:race`, `npm run demo:limit`, then `npm run demo:cleanup`.
 
-Database note: the old BookNook `init` migration is still in `prisma/migrations`. `npx prisma migrate dev --name loadnest` adds the LoadNest changes on top. If Prisma complains about existing rows or drift on a development database, run `npm run db:reset` (this erases dev data).
+Database note: the legacy `init` migration is still in `prisma/migrations`. `npx prisma migrate dev --name loadnest` adds the LoadNest changes on top. If Prisma complains about existing rows or drift on a development database, run `npm run db:reset` (this erases dev data).
 
 Versioning: the API lives under `/api/v1`. A breaking change would ship as `/api/v2` next to v1, with v1 kept during a deprecation period; additive changes stay in v1.
 
-Demo logins (test only, password `Password123!`): admin@booknook.test, customer@booknook.test, buyer2@booknook.test.
+Demo logins (test only, password `Password123!`): admin@loadnest.test, customer@loadnest.test, buyer2@loadnest.test.
 Reset dev DB: `npm run db:reset`. All voucher codes in the seed are fictional.
 
 ## Payments (Maya sandbox)

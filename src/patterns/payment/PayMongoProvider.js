@@ -19,12 +19,12 @@ class PayMongoProvider extends PaymentProvider {
       {
         data: {
           attributes: {
-            line_items: [{ currency: order.currency, amount: order.totalCents, name: `BookNook order ${order.id.slice(0, 8)}`, quantity: 1 }],
+            line_items: [{ currency: order.currency, amount: order.totalCents, name: `LoadNest order ${order.id.slice(0, 8)}`, quantity: 1 }],
             payment_method_types: ['gcash', 'paymaya', 'card'],
             success_url: `${fe}/orders/${order.id}?payment=success`,
             cancel_url: `${fe}/orders/${order.id}?payment=cancelled`,
             reference_number: order.id,
-            description: 'BookNook campus bookstore order',
+            description: 'LoadNest digital voucher order',
             billing: { name: buyer.name, email: buyer.email },
             metadata: { orderId: order.id },
           },

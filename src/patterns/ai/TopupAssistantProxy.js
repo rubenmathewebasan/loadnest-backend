@@ -23,7 +23,7 @@ class TopupAssistantProxy {
       // Never leak provider errors; log a short reason and fall back to keyword search.
       console.error(JSON.stringify({ requestId, ai: 'fallback', reason: e.response ? `status ${e.response.status}` : e.message }));
       const { products, parsed } = await retrieval.candidates(query);
-      return { source: 'fallback', aiAssisted: false, summary: 'AI suggestions are unavailable right now. Here are matching vouchers from keyword search.', parsed, products: products.slice(0, 8).map((p) => toView(p)) };
+      return { source: 'fallback', aiAssisted: false, summary: 'AI suggestions are unavailable right now. Here are matching vouchers from keyword search.', parsed, products: products.slice(0, 5).map((p) => toView(p)) };
     }
   }
 }

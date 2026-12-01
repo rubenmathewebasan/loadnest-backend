@@ -41,9 +41,9 @@ const makeCode = (sku) => `DEMO-${sku.replace('-', '')}-${chunk()}-${chunk()}`;
 async function main() {
   const hash = await bcrypt.hash(PASSWORD, 10);
   const upsertUser = (email, name, role) => prisma.user.upsert({ where: { email }, update: {}, create: { email, name, role, passwordHash: hash } });
-  await upsertUser('admin@booknook.test', 'Store Admin', 'admin');
-  await upsertUser('customer@booknook.test', 'Regular Customer', 'customer');
-  await upsertUser('buyer2@booknook.test', 'Second Buyer', 'customer');
+  await upsertUser('admin@loadnest.test', 'Store Admin', 'admin');
+  await upsertUser('customer@loadnest.test', 'Regular Customer', 'customer');
+  await upsertUser('buyer2@loadnest.test', 'Second Buyer', 'customer');
 
   const cat = {};
   for (const [name, dailyLimit] of categories) cat[name] = await prisma.category.upsert({ where: { name }, update: { dailyLimit }, create: { name, dailyLimit } });
@@ -70,6 +70,6 @@ async function main() {
     { code: 'EXPIRED5', type: 'percentage', value: 5, expiresAt: new Date('2020-01-01') },
   ];
   for (const c of coupons) await prisma.coupon.upsert({ where: { code: c.code }, update: {}, create: { ...c, expiresAt: c.expiresAt || inYear } });
-  console.log('Seed complete. Demo logins (test only): admin@booknook.test / customer@booknook.test / buyer2@booknook.test');
+  console.log('Seed complete. Demo logins (test only): admin@loadnest.test / customer@loadnest.test / buyer2@loadnest.test');
 }
 main().catch((e) => { console.error(e); process.exit(1); }).finally(() => prisma.$disconnect());

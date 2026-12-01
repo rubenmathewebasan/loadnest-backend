@@ -10,8 +10,8 @@ Rules:
 - Respond with JSON only: {"summary": string (max 300 chars), "picks": [{"productId": string, "reason": string (max 200 chars)}]} with at most 5 picks.`;
 
 const outputSchema = z.object({
-  summary: z.string().max(600),
-  picks: z.array(z.object({ productId: z.string(), reason: z.string().max(400) })).max(10),
+  summary: z.string().max(300),
+  picks: z.array(z.object({ productId: z.string(), reason: z.string().max(200) })).max(10),
 });
 
 const toView = (p, reason) => ({
@@ -34,7 +34,9 @@ class TopupAssistantService {
 
     const byId = new Map(products.map((p) => [p.id, p]));
     const seen = new Set();
-    const picks = out.picks.filter((p) => byId.has(p.productId) && !seen.has(p.productId) && seen.add(p.productId));
+    const picks = out.picks
+      .filter((p) => byId.has(p.productId) && !seen.has(p.productId) && seen.add(p.productId))
+      .slice(0, 5);
     if (!picks.length) throw new Error('AI returned no valid product ids');
     return {
       source: 'ai', aiAssisted: true, summary: out.summary, parsed,
